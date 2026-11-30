@@ -9,3 +9,4 @@ build-log.txt
 publish-log.txt
 .repo-transfer.tar.gz
 publish.command
+publish-log.txt.auth
