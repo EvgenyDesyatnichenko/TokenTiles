@@ -178,6 +178,12 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let reader = Reader()
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        // Карточки — единственный интерфейс: система не должна завершать приложение «без окон».
+        ProcessInfo.processInfo.disableAutomaticTermination("Token Tiles показывает карточки на рабочем столе")
+        ProcessInfo.processInfo.disableSuddenTermination()
+        // Одна копия: другие запущенные экземпляры (например, старые копии .app) закрываются.
+        for other in NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+            where other.processIdentifier != ProcessInfo.processInfo.processIdentifier { other.terminate() }
         for i in 0..<2 {
             let card = Card(i == 1)
             let w = NSPanel(contentRect: card.bounds, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -203,6 +209,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.screensChanged()
         }
         refresh()
+        presentCards()
         timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.refresh() }
         timer?.tolerance = 10
         scheduleMidnight()
@@ -236,6 +243,23 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate(ignoringOtherApps: true); a.runModal()
     }
 
+    /// Повторное открытие приложения (Finder, Spotlight, Dock) показывает карточки.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        presentCards(); return false
+    }
+    /// Карточки на несколько секунд выходят поверх окон, затем возвращаются на рабочий стол.
+    @objc func presentCards() {
+        let desktop = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+        for (i, w) in windows.enumerated() {
+            UserDefaults.standard.set(false, forKey: "hide\(i)")
+            ensureVisible(w, i)
+            w.level = .floating
+            w.orderFrontRegardless()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            for w in self?.windows ?? [] { w.level = desktop; w.orderFrontRegardless() }
+        }
+    }
     func position(_ w: NSWindow, _ i: Int) {
         let f = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 900, height: 700)
         w.setFrameTopLeftPoint(NSPoint(x: f.minX + 24, y: f.maxY - 24 - CGFloat(i) * 268))
@@ -267,7 +291,8 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let m = menu.addItem(withTitle: n, action: #selector(toggle(_:)), keyEquivalent: ""); m.tag = i; m.target = self
             m.state = windows[i].isVisible ? .on : .off
         }
-        menu.addItem(.separator()); menu.addItem(withTitle: "Обновить сейчас", action: #selector(refresh), keyEquivalent: "r").target = self
+        menu.addItem(.separator()); menu.addItem(withTitle: "Показать карточки", action: #selector(presentCards), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Обновить сейчас", action: #selector(refresh), keyEquivalent: "r").target = self
         let l = menu.addItem(withTitle: "Открывать при входе", action: #selector(login), keyEquivalent: ""); l.target = self
         l.state = SMAppService.mainApp.status == .enabled ? .on : .off
         let hookOn = ClaudeMeter.connected((try? ClaudeMeter.settingsDocument()) ?? [:])
