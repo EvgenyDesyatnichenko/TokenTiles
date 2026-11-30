@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import ServiceManagement
+import UniformTypeIdentifiers
 
 let size = NSSize(width: 348, height: 252)
 func rgb(_ hex: Int) -> NSColor {
@@ -173,7 +174,7 @@ final class Card: NSView {
 
 final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var windows = [NSPanel](), cards = [Card](), item: NSStatusItem!, timer: Timer?, midnight: Timer?
-    var busy = false, again = false
+    var busy = false, again = false, updating = false, updateTimer: Timer?
     let reader = Reader()
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -205,6 +206,34 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.refresh() }
         timer?.tolerance = 10
         scheduleMidnight()
+        UserDefaults.standard.register(defaults: ["autoUpdate": true])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.checkUpdates(manual: false) }
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in self?.checkUpdates(manual: false) }
+    }
+
+    /// Обновление из GitHub Releases: автоматически при запуске и раз в 6 часов, вручную — из меню.
+    func checkUpdates(manual: Bool) {
+        guard manual || UserDefaults.standard.bool(forKey: "autoUpdate"), !updating else { return }
+        updating = true
+        Task { @MainActor [self] in
+            defer { updating = false }
+            do {
+                guard let release = try await Updater.available() else {
+                    if manual { info("Установлена последняя версия", "Token Tiles \(Updater.currentVersion) (\(Updater.currentBuild))") }
+                    return
+                }
+                let app = try await Updater.install(release)
+                Updater.relaunch(app)
+            } catch {
+                if manual { NSAlert(error: error).runModal() }
+            }
+        }
+    }
+    @objc func checkUpdatesNow() { checkUpdates(manual: true) }
+    @objc func toggleAutoUpdate() { UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: "autoUpdate"), forKey: "autoUpdate") }
+    func info(_ title: String, _ text: String) {
+        let a = NSAlert(); a.messageText = title; a.informativeText = text
+        NSApp.activate(ignoringOtherApps: true); a.runModal()
     }
 
     func position(_ w: NSWindow, _ i: Int) {
@@ -244,6 +273,12 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let hookOn = ClaudeMeter.connected((try? ClaudeMeter.settingsDocument()) ?? [:])
         menu.addItem(withTitle: hookOn ? "Отключить лимиты Claude" : "Подключить лимиты Claude", action: #selector(claudeLimits), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Вернуть карточки на место", action: #selector(reset), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Экспорт для веб-просмотра…", action: #selector(exportSnapshotFile), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Проверить обновления", action: #selector(checkUpdatesNow), keyEquivalent: "").target = self
+        let auto = menu.addItem(withTitle: "Обновлять автоматически", action: #selector(toggleAutoUpdate), keyEquivalent: ""); auto.target = self
+        auto.state = UserDefaults.standard.bool(forKey: "autoUpdate") ? .on : .off
+        let version = menu.addItem(withTitle: "Версия \(Updater.currentVersion) (\(Updater.currentBuild))", action: nil, keyEquivalent: ""); version.isEnabled = false
         menu.addItem(.separator()); menu.addItem(withTitle: "Завершить Token Tiles", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
     @objc func login() {
@@ -251,6 +286,17 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
             else { try SMAppService.mainApp.register(); if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() } }
         } catch { NSAlert(error: error).runModal() }
+    }
+    /// Агрегированный JSON для веб-просмотра на GitHub Pages (открывается там через выбор файла).
+    @objc func exportSnapshotFile() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "tokentiles-" + formatter("yyyy-MM-dd").string(from: Date()) + ".json"
+        panel.allowedContentTypes = [.json]
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try exportSnapshot([("codex", cards[0].result), ("claude", cards[1].result)]).write(to: url, options: .atomic) }
+        catch { NSAlert(error: error).runModal() }
     }
     @objc func claudeLimits() { do { try ClaudeMeter.toggle(); refresh() } catch { NSAlert(error: error).runModal() } }
     @objc func reset() { for (i, w) in windows.enumerated() { position(w, i); w.orderFrontRegardless(); UserDefaults.standard.set(false, forKey: "hide\(i)") } }
@@ -411,6 +457,14 @@ else if arguments.contains("--check") {
         print("quota windows:", codexMeters(result.quotas, now: Date()).map(\.minutes))
         print(claude ? "Claude" : "Codex", result.days.count, "days", result.days.values.reduce(0, +), result.coverage.rawValue, result.status)
     }
+}
+else if let i = arguments.firstIndex(of: "--export") {
+    let r = Reader()
+    do {
+        let data = try exportSnapshot([("codex", r.read(false)), ("claude", r.read(true))])
+        if arguments.count > i + 1 { try data.write(to: URL(fileURLWithPath: arguments[i + 1]), options: .atomic) }
+        else { FileHandle.standardOutput.write(data) }
+    } catch { print("FAIL:", error); exit(1) }
 }
 else if let i = arguments.firstIndex(of: "--snapshot") {
     let dir = URL(fileURLWithPath: arguments.count > i + 1 ? arguments[i + 1] : "snapshots")

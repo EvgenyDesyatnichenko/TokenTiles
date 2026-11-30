@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Token Tiles — веб-просмотр</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Token Tiles <span>веб-просмотр</span></h1>
+  <p>Дневной расход токенов Codex и Claude Code за 13 недель. Основная версия — <a href="https://github.com/EvgenyDesyatnichenko/TokenTiles/releases/latest">приложение для Mac</a>; здесь можно посмотреть демо или открыть снимок, экспортированный из приложения.</p>
+</header>
+<main>
+  <div class="toolbar">
+    <label class="button primary">Открыть снимок…<input id="file" type="file" accept=".json,application/json" hidden></label>
+    <button id="demo" class="button" type="button">Показать демо</button>
+    <span id="source" class="source" aria-live="polite"></span>
+  </div>
+  <ul id="errors" class="errors" hidden></ul>
+  <div id="cards" class="cards"></div>
+  <section class="help">
+    <h2>Как открыть свою историю</h2>
+    <ol>
+      <li>В Token Tiles на Mac: значок ▦ в строке меню → «Экспорт для веб-просмотра…» (или <code>TokenTiles --export файл.json</code>).</li>
+      <li>Здесь нажмите «Открыть снимок…» или перетащите файл в окно.</li>
+    </ol>
+    <p>Файл читается только в вашем браузере и никуда не отправляется: политика безопасности страницы запрещает любые сетевые запросы. В снимке — только суммы по дням (основные сессии, подагенты, без метки), без путей, текстов запросов и данных организации. Живые квоты подписки и обновление журналов остаются в приложении на Mac.</p>
+  </section>
+</main>
+<footer><a href="https://github.com/EvgenyDesyatnichenko/TokenTiles">Исходники на GitHub</a> · MIT</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

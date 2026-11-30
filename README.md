@@ -4,7 +4,7 @@
 
 ![Карточки ChatGPT и Claude на синтетических данных](docs/cards@2x.png)
 
-macOS 26 · Apple Silicon · версия 1.6 (сборка 7) · bundle ID `studio.tokentiles.desktop`
+macOS 26 · Apple Silicon · версия 1.7 · bundle ID `studio.tokentiles.desktop` · [веб-просмотр](https://evgenydesyatnichenko.github.io/TokenTiles/)
 
 ## Установка
 
@@ -21,6 +21,8 @@ macOS 26 · Apple Silicon · версия 1.6 (сборка 7) · bundle ID `stu
 ```sh
 xattr -dr com.apple.quarantine /Applications/TokenTiles.app
 ```
+
+**Обновления.** Установленное приложение само ставит новые выпуски из GitHub Releases — при запуске, раз в 6 часов или по пункту меню «Проверить обновления» (выключается пунктом «Обновлять автоматически»). Архив проверяется по SHA-256, bundle ID и подписи, после замены приложение перезапускается.
 
 **Обновление с 1.5.** Положение и видимость карточек (`TokenTilesCard0/1`, `hide0/1`), автозапуск и подключение лимитов Claude сохраняются. При первом запуске новая версия сама обновит helper `TokenTilesMeter` в `~/Library/Application Support/TokenTiles/`.
 
@@ -51,7 +53,7 @@ xattr -dr com.apple.quarantine /Applications/TokenTiles.app
 
 ## Данные и приватность
 
-Приложение читает только локальные файлы этого Mac: `~/.codex/sessions`, `~/.codex/archived_sessions`, `~/.claude/projects`, кэш `~/Library/Caches/studio.tokentiles.desktop/claude.json` и (при подключённых лимитах) `~/Library/Application Support/Claude/plan-usage-history.json`. Сетевых запросов нет, сервер не нужен. В репозитории только синтетические тестовые журналы.
+Приложение читает только локальные файлы этого Mac: `~/.codex/sessions`, `~/.codex/archived_sessions`, `~/.claude/projects`, кэш `~/Library/Caches/studio.tokentiles.desktop/claude.json` и (при подключённых лимитах) `~/Library/Application Support/Claude/plan-usage-history.json`. Журналы и квоты никуда не отправляются, сервер не нужен; единственный сетевой запрос — проверка обновлений на GitHub (api.github.com и файлы выпуска), её можно выключить в меню. В репозитории только синтетические тестовые журналы.
 
 ## Сборка из исходников
 
@@ -68,13 +70,16 @@ bash scripts/verify.sh build/TokenTiles-Mac.zip        # подпись, arm64, 
 
 Подпись по умолчанию — ad-hoc. Для Developer ID: `SIGN_IDENTITY="Developer ID Application: …" bash scripts/build.sh`, затем notarization (`xcrun notarytool submit … --wait`, `xcrun stapler staple`). В workflow выпуска это включается секретами `DEVELOPER_ID_P12`, `DEVELOPER_ID_P12_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD`.
 
-## Выпуск
+## Доработка: push в main — сразу в прод
 
-1. Обновите `VERSION`, увеличьте `BUILD_NUMBER`, добавьте раздел `## v<VERSION>` в `CHANGELOG.md`.
-2. `git tag v<VERSION> && git push origin v<VERSION>`.
-3. Workflow **Release** на раннере `macos-26` (arm64) прогоняет тесты, собирает из чистого checkout, проверяет распакованный архив и публикует GitHub Release с `TokenTiles-Mac.zip`, SHA-256, снимками карточек и заметками.
+| Что изменили | Что происходит после `git push` в `main` | Где появится |
+|---|---|---|
+| `site/**` | workflow **Pages**: тесты сайта → публикация | https://evgenydesyatnichenko.github.io/TokenTiles/ через ~1 мин |
+| `TokenTiles/**`, `scripts/**`, `VERSION`, `BUILD_NUMBER`, `CHANGELOG.md` | workflow **Release** на `macos-26`: тесты → сборка из чистого checkout → проверка архива → GitHub Release `v<VERSION>-<сборка>` (latest) | на Mac — автообновлением (до 6 ч) или сразу через «Проверить обновления» |
 
-CI (`.github/workflows/ci.yml`) делает то же для каждого push и pull request, архив доступен как artifact.
+- Номер сборки ставится сам: `<BUILD_NUMBER>.<номер запуска>`. `VERSION` меняйте, когда хотите новую видимую версию, и добавляйте раздел `## v<VERSION>` в `CHANGELOG.md`.
+- Pull request проверяет workflow **CI** (тесты приложения и сайта, сборка, проверка архива) без выпуска.
+- Очередь macOS-раннеров GitHub иногда занимает до 15 минут; если раннер так и не нашёлся, перезапустите workflow Release (Actions → Re-run).
 
 ## Устройство
 
@@ -84,11 +89,15 @@ CI (`.github/workflows/ci.yml`) делает то же для каждого pus
 | `TokenTiles/Usage.swift` | чтение журналов, подсчёт и защита от повторов, календарь, шкала |
 | `TokenTiles/Quotas.swift` | квоты Codex и Claude, statusLine, кэш под блокировкой |
 | `TokenTiles/helper/main.swift` | точка входа `TokenTilesMeter --claude-meter` |
+| `TokenTiles/Update.swift` | автообновление из GitHub Releases |
 | `TokenTiles/zreader.c/.h` | потоковое чтение `.jsonl.zst` |
+| `site/` | веб-просмотр для GitHub Pages и его тесты |
 | `TokenTiles/fixture/`, `TokenTiles/quota-tests/` | изолированные тесты на синтетических данных |
 | `scripts/` | сборка, тесты, проверка архива |
 
-Веб-просмотр на GitHub Pages — отдельный этап, в этот выпуск не входит.
+## Веб-просмотр
+
+[evgenydesyatnichenko.github.io/TokenTiles](https://evgenydesyatnichenko.github.io/TokenTiles/) — статический сайт из `site/`: демо на синтетических данных и открытие своего снимка. Снимок делается в приложении («Экспорт для веб-просмотра…» или `TokenTiles --export файл.json`) и открывается кнопкой «Открыть снимок…». Файл обрабатывается только в браузере: политика безопасности страницы (`connect-src 'none'`) запрещает сетевые запросы. Формат — `schemaVersion: 1`, `timezone`, `generatedAt`, `providers[{id, coverage, days[{date, main, subagents, unknown, total}]}]`. Квоты и обновление журналов остаются в приложении.
 
 ## Лицензия
 

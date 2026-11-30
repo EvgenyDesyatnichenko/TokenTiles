@@ -246,3 +246,39 @@ final class Reader {
         return out
     }
 }
+
+// MARK: - Экспорт для веб-просмотра (schemaVersion 1)
+
+/// Агрегированный снимок по дням: без путей, текстов, организаций и квот.
+func exportSnapshot(_ providers: [(id: String, result: ProviderResult)], now: Date = Date()) throws -> Data {
+    let stamp = ISO8601DateFormatter(); stamp.timeZone = zone
+    stamp.formatOptions = [.withInternetDateTime]
+    let doc: [String: Any] = [
+        "schemaVersion": 1,
+        "timezone": zone.identifier,
+        "generatedAt": stamp.string(from: now),
+        "providers": providers.map { p -> [String: Any] in
+            let days = p.result.days.keys.sorted().map { day -> [String: Any] in
+                let split = p.result.detail[day] ?? [:]
+                let main = split[.main] ?? 0, agent = split[.agent] ?? 0, unknown = split[.unknown] ?? 0
+                return ["date": day, "main": main, "subagents": agent, "unknown": unknown, "total": main + agent + unknown]
+            }
+            return ["id": p.id, "coverage": p.result.coverage.rawValue, "days": days]
+        }
+    ]
+    return try JSONSerialization.data(withJSONObject: doc, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+}
+
+/// Сравнение номеров сборки по числовым компонентам: «8.12» > «8.9» > «7».
+func buildIsNewer(_ candidate: String, than current: String) -> Bool {
+    func parts(_ s: String) -> [Int]? {
+        let p = s.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
+        return p.isEmpty || p.contains(nil) ? nil : p.compactMap { $0 }
+    }
+    guard let a = parts(candidate), let b = parts(current) else { return false }
+    for i in 0..<max(a.count, b.count) {
+        let x = i < a.count ? a[i] : 0, y = i < b.count ? b[i] : 0
+        if x != y { return x > y }
+    }
+    return false
+}

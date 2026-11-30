@@ -1,33 +1,42 @@
 name: Release
 
-# Версионный тег v<VERSION> → тесты → сборка → проверка → GitHub Release с ZIP, SHA-256 и заметками.
+# Каждый push в main с изменениями приложения → тесты → сборка → проверка → GitHub Release (latest).
+# Установленное приложение подхватывает выпуск само (при запуске, раз в 6 часов или «Проверить обновления»).
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths:
+      - 'TokenTiles/**'
+      - 'scripts/**'
+      - 'third_party/**'
+      - 'VERSION'
+      - 'BUILD_NUMBER'
+      - 'CHANGELOG.md'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Тег существующей версии, например v1.6.0'
-        required: true
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: macos-26
+    timeout-minutes: 60
     env:
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
       # Необязательно: Developer ID и notarization. Без секретов собирается ad-hoc.
       DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TAG }}
-      - name: Тег совпадает с VERSION
+      - name: Версия и номер сборки
         run: |
-          v=$(tr -d '[:space:]' < VERSION)
-          [[ "$TAG" == "v$v" || "$TAG" == v$v.* ]] || { echo "Тег $TAG не соответствует VERSION=$v"; exit 1; }
+          V=$(tr -d '[:space:]' < VERSION)
+          B="$(tr -d '[:space:]' < BUILD_NUMBER).${{ github.run_number }}"
+          echo "VERSION=$V" >> "$GITHUB_ENV"; echo "BUILD_OVERRIDE=$B" >> "$GITHUB_ENV"; echo "TAG=v$V-$B" >> "$GITHUB_ENV"
+          echo "Token Tiles $V ($B)"
       - name: Тесты
         run: bash scripts/test.sh
       - name: Сертификат Developer ID (если задан)
@@ -58,16 +67,19 @@ jobs:
           (cd build && shasum -a 256 TokenTiles-Mac.zip > TokenTiles-Mac.zip.sha256)
       - name: Проверка распакованного архива
         run: bash scripts/verify.sh build/TokenTiles-Mac.zip build/snapshots
-      - name: Заметки к выпуску
+      - name: Заметки
         run: |
           SIG=$(codesign -dv build/TokenTiles.app 2>&1 | grep -q 'Signature=adhoc' && echo "ad-hoc (личная сборка, без notarization)" || echo "Developer ID, notarized")
           {
-            sed -n "/^## $TAG/,/^## v/p" CHANGELOG.md | sed '$d'
+            echo "**Изменение:** $(git log -1 --format=%s)"
             echo
+            sed -n "/^## v$VERSION\$/,/^## v/p" CHANGELOG.md | sed '1d;$d'
+            echo
+            echo "**Сборка:** $VERSION ($BUILD_OVERRIDE) · коммит ${GITHUB_SHA::7}  "
             echo "**Подпись:** $SIG  "
             echo "**SHA-256:** \`$(cut -d' ' -f1 build/TokenTiles-Mac.zip.sha256)\`"
             echo
-            echo "Установка: скачайте TokenTiles-Mac.zip, распакуйте, замените TokenTiles.app в «Программах» и запустите из Finder. Подробно — в README."
+            echo "Установленный Token Tiles обновится сам. Первая установка — см. README."
           } > build/notes.md
           cat build/notes.md
       - name: GitHub Release
@@ -75,8 +87,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd build && zip -qr snapshots.zip snapshots
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" TokenTiles-Mac.zip TokenTiles-Mac.zip.sha256 snapshots.zip --clobber
-          else
-            gh release create "$TAG" TokenTiles-Mac.zip TokenTiles-Mac.zip.sha256 snapshots.zip --title "Token Tiles ${TAG#v}" --notes-file notes.md
-          fi
+          gh release create "$TAG" TokenTiles-Mac.zip TokenTiles-Mac.zip.sha256 build.txt snapshots.zip \
+            --target "$GITHUB_SHA" --title "Token Tiles $VERSION ($BUILD_OVERRIDE)" --notes-file notes.md --latest

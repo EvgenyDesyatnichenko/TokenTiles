@@ -176,4 +176,19 @@ do {
     check(compact(943) == "943" && compact(12_400) == "12,4 тыс." && compact(8_400_000) == "8,4 млн" && compact(1_200_000_000) == "1,2 млрд", "Вывод: 943, 12,4 тыс., 8,4 млн, 1,2 млрд")
     check(compact(1000) == "1 тыс." && compact(999_950) == "1 млн" && compact(Int.max).hasSuffix("млрд"), "Вывод: округление на границах и 64 бита")
 }
+// MARK: Экспорт для веб-просмотра
+do {
+    var r = ProviderResult(); r.coverage = .partial
+    r.days = ["2026-11-26": 60, "2026-11-25": 10]
+    r.detail = ["2026-11-26": [.main: 40, .agent: 15, .unknown: 5], "2026-11-25": [.main: 10]]
+    let data = try exportSnapshot([("codex", r), ("claude", ProviderResult())], now: ISO8601DateFormatter().date(from: "2026-11-30T09:00:00Z")!)
+    let doc = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+    let providers = doc["providers"] as! [[String: Any]], days = providers[0]["days"] as! [[String: Any]]
+    check(doc["schemaVersion"] as? Int == 1 && doc["timezone"] as? String == "Europe/Moscow" && doc["generatedAt"] as? String == "2026-11-30T12:00:00+03:00", "Экспорт: schemaVersion, timezone, generatedAt в МСК")
+    check(providers.map { $0["id"] as! String } == ["codex", "claude"] && providers[0]["coverage"] as? String == "partial" && providers[1]["coverage"] as? String == "none", "Экспорт: провайдеры и покрытие")
+    check(days.map { $0["date"] as! String } == ["2026-11-25", "2026-11-26"] && days[1]["main"] as? Int == 40 && days[1]["subagents"] as? Int == 15 && days[1]["unknown"] as? Int == 5 && days[1]["total"] as? Int == 60, "Экспорт: дни по порядку, total = main + subagents + unknown")
+    let text = String(decoding: data, as: UTF8.self)
+    check(!text.contains("/Users") && !text.contains("://") && !text.contains("org"), "Экспорт: без путей, URL и организаций")
+}
+check(buildIsNewer("8.1", than: "7") && buildIsNewer("8.12", than: "8.9") && !buildIsNewer("8.9", than: "8.12") && !buildIsNewer("8.3", than: "8.3") && !buildIsNewer("abc", than: "7") && buildIsNewer("8", than: "7.99"), "Номера сборок сравниваются по числам")
 print("PASS: \(passed) checks — Codex (JSONL/ZST, archive, counter drop, append, deletion, sources, rate limits), Claude (121, duplicates, provenance, subagents, Moscow days, damaged source), palette levels, calendar, number format")

@@ -1,8 +1,7 @@
 name: CI
 
+# Проверка pull request; сборки main выпускает workflow Release.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -20,6 +19,8 @@ jobs:
           sw_vers; uname -m; xcrun --sdk macosx --show-sdk-version; xcrun swiftc --version
       - name: Тесты на синтетических данных
         run: bash scripts/test.sh
+      - name: Тесты сайта
+        run: node --test site/tests/core.test.mjs
       - name: Сборка
         run: bash scripts/build.sh
       - name: Проверка распакованного архива

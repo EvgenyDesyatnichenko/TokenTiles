@@ -1,0 +1,45 @@
+:root {
+  color-scheme: dark;
+  --bg: #0E1114; --text: #E6E9EB; --muted: #A8AEB2; --panel: #191D21; --neutral: #30353A; --warning: #E3B874;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; }
+body.dragging { outline: 2px dashed var(--muted); outline-offset: -12px; }
+header, main, footer { max-width: 760px; margin: 0 auto; padding: 0 20px; }
+header { padding-top: 40px; }
+h1 { font-size: 28px; margin: 0 0 8px; }
+h1 span { color: var(--muted); font-weight: 500; font-size: 18px; margin-left: 6px; }
+header p, .help p, .help li { color: var(--muted); font-size: 15px; }
+a { color: #8CC7F0; }
+code { background: #1F2428; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 24px 0 16px; }
+.button { font: inherit; font-size: 14px; color: var(--text); background: #22272C; border: 1px solid #3A4046; border-radius: 8px; padding: 7px 14px; cursor: pointer; }
+.button:hover { background: #2A3035; }
+.button.primary { background: #2B5D4E; border-color: #3C7A67; }
+.source { color: var(--muted); font-size: 13px; }
+.errors { background: #3A2422; border: 1px solid #6B3A35; color: #F2C4BE; border-radius: 10px; padding: 12px 12px 12px 32px; font-size: 14px; }
+.cards { display: flex; flex-wrap: wrap; gap: 24px; }
+.help { margin: 36px 0 24px; }
+.help h2 { font-size: 18px; margin-bottom: 4px; }
+footer { color: var(--muted); font-size: 13px; padding-bottom: 40px; }
+
+/* Карточка: те же размеры, что в приложении — 348 × 252 pt, сетка от (43, 69), ячейка 17 × 15, шаг 22 × 18. */
+.card { position: relative; width: 348px; height: 252px; flex: none; background: var(--panel); border-radius: 18px; box-shadow: 0 8px 28px rgba(0, 0, 0, .35); user-select: none; }
+.card > * { position: absolute; }
+.dot { border-radius: 50%; background: var(--accent); }
+.title { margin: 0; font-size: 21px; font-weight: 600; line-height: 25px; color: #fff; }
+.status { right: 16px; top: 18px; font-size: 10px; font-weight: 500; color: var(--muted); }
+.status.warning { color: var(--warning); }
+.month { font-size: 9px; font-weight: 500; color: var(--muted); line-height: 11px; }
+.weekday { font-size: 10px; color: var(--muted); line-height: 12px; }
+.cell { padding: 0; border: 0; border-radius: 3px; cursor: default; }
+.cell.today { box-shadow: 0 0 0 1px var(--bg-card, #191D21), 0 0 0 2px var(--accent); }
+.cell:hover, .cell:focus-visible { outline: none; box-shadow: 0 0 0 1px #191D21, 0 0 0 2px #fff; }
+.divider { background: var(--neutral); }
+.limits { font-size: 11px; color: var(--muted); line-height: 14px; }
+.tip { z-index: 2; min-width: 202px; max-width: 336px; padding: 7px 11px 8px; background: #2B3136; border: 1px solid #596267; border-radius: 9px; pointer-events: none; white-space: nowrap; }
+.tip strong { display: block; font-size: 13px; color: #fff; margin-bottom: 5px; }
+.tip .row { display: flex; justify-content: space-between; gap: 18px; font-size: 12px; color: #DCE1DF; line-height: 17px; }
+.tip .row b { color: #fff; font-weight: 500; }
+@media (max-width: 420px) { .cards { justify-content: center; } }

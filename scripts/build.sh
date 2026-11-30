@@ -5,11 +5,14 @@
 #   SIGN_IDENTITY  "-" (по умолчанию) — ad-hoc; иначе имя сертификата "Developer ID Application: …"
 #   ZSTD_PREFIX    внешний zstd (include/zstd.h, lib/libzstd.a); по умолчанию — встроенный third_party/zstd-1.5.7
 #   OUT            папка результата (по умолчанию ./build)
+#   BUILD_OVERRIDE номер сборки вместо BUILD_NUMBER (CI: <BUILD_NUMBER>.<номер запуска>)
+#   UPDATE_REPO    owner/repo для автообновления из GitHub Releases
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 VERSION=$(tr -d '[:space:]' < VERSION)
-BUILD=$(tr -d '[:space:]' < BUILD_NUMBER)
+BUILD=${BUILD_OVERRIDE:-$(tr -d '[:space:]' < BUILD_NUMBER)}
+UPDATE_REPO=${UPDATE_REPO:-${GITHUB_REPOSITORY:-EvgenyDesyatnichenko/TokenTiles}}
 TARGET=arm64-apple-macos26.0
 OUT=${OUT:-$ROOT/build}
 SIGN_IDENTITY=${SIGN_IDENTITY:--}
@@ -41,7 +44,7 @@ MAP=(-file-prefix-map "$ROOT=.")
   -I"$ZSTD_INC" -c TokenTiles/zreader.c -o "$OUT/obj/zreader.o"
 "$SWIFTC" -O -target "$TARGET" -sdk "$SDK" "${MAP[@]}" \
   -import-objc-header TokenTiles/zreader.h -Xcc -I"$ZSTD_INC" \
-  TokenTiles/main.swift TokenTiles/Usage.swift TokenTiles/Quotas.swift \
+  TokenTiles/main.swift TokenTiles/Usage.swift TokenTiles/Quotas.swift TokenTiles/Update.swift \
   "$OUT/obj/zreader.o" "$ZSTD_LIB" -o "$OUT/obj/TokenTiles"
 "$SWIFTC" -O -target "$TARGET" -sdk "$SDK" "${MAP[@]}" \
   TokenTiles/helper/main.swift TokenTiles/Quotas.swift -o "$OUT/obj/TokenTilesMeter"
@@ -77,6 +80,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<string>26.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>TokenTilesUpdateRepo</key>
+	<string>$UPDATE_REPO</string>
 </dict>
 </plist>
 PLIST
@@ -92,5 +97,6 @@ codesign --verify --deep --strict --verbose=2 "$APP"
 say "Архив"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$OUT/TokenTiles-Mac.zip"
 (cd "$OUT" && shasum -a 256 TokenTiles-Mac.zip > TokenTiles-Mac.zip.sha256)
+printf '%s %s\n' "$VERSION" "$BUILD" > "$OUT/build.txt"   # для автообновления
 cat "$OUT/TokenTiles-Mac.zip.sha256"
 echo "Готово: $OUT/TokenTiles-Mac.zip"

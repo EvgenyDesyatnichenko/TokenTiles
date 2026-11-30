@@ -33,7 +33,8 @@ if strings -a "$BIN" "$HELPER" | grep -qE '/Users/[^/]+/|/opt/homebrew/'; then b
 P="$APP/Contents/Info.plist"
 [[ $(plutil -extract CFBundleIdentifier raw "$P") == studio.tokentiles.desktop ]] || bad "bundle ID"
 [[ $(plutil -extract LSUIElement raw "$P") == true ]] || bad "LSUIElement"
-BUILD=$(plutil -extract CFBundleVersion raw "$P"); [[ $BUILD -gt 6 ]] || bad "номер сборки $BUILD не больше 6"
+BUILD=$(plutil -extract CFBundleVersion raw "$P"); [[ ${BUILD%%.*} -gt 6 ]] || bad "номер сборки $BUILD не больше 6"
+REPO=$(plutil -extract TokenTilesUpdateRepo raw "$P" 2>/dev/null || true); [[ -n $REPO ]] && ok "автообновление из GitHub Releases: $REPO" || bad "нет TokenTilesUpdateRepo"
 ok "Info.plist: studio.tokentiles.desktop, LSUIElement, $(plutil -extract CFBundleShortVersionString raw "$P") ($BUILD)"
 
 H="$T/home"; mkdir -p "$H/.claude"
