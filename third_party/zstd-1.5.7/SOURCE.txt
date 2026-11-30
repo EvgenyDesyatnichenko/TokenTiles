@@ -1,0 +1,4 @@
+Zstandard 1.5.7 — только декодер (lib/common, lib/decompress без asm).
+Источник: https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
+SHA-256 архива: eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+Лицензия: BSD (LICENSE) или GPLv2 (COPYING), по выбору; используется BSD.

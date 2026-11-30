@@ -1,0 +1,11 @@
+build/
+*.o
+.DS_Store
+# Рабочие журналы, снимки лимитов и личные данные в репозиторий не попадают
+*.local.json
+plan-usage-history.json
+.claude.json
+build-log.txt
+publish-log.txt
+.repo-transfer.tar.gz
+publish.command

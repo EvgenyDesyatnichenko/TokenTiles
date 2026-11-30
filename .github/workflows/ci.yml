@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Тесты и сборка (macOS 26, arm64)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Окружение
+        run: |
+          sw_vers; uname -m; xcrun --sdk macosx --show-sdk-version; xcrun swiftc --version
+      - name: Тесты на синтетических данных
+        run: bash scripts/test.sh
+      - name: Сборка
+        run: bash scripts/build.sh
+      - name: Проверка распакованного архива
+        run: bash scripts/verify.sh build/TokenTiles-Mac.zip build/snapshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TokenTiles-Mac
+          path: |
+            build/TokenTiles-Mac.zip
+            build/TokenTiles-Mac.zip.sha256
+            build/snapshots/

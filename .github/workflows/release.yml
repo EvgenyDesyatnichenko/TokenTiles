@@ -1,0 +1,82 @@
+name: Release
+
+# Версионный тег v<VERSION> → тесты → сборка → проверка → GitHub Release с ZIP, SHA-256 и заметками.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Тег существующей версии, например v1.6.0'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      # Необязательно: Developer ID и notarization. Без секретов собирается ad-hoc.
+      DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Тег совпадает с VERSION
+        run: |
+          v=$(tr -d '[:space:]' < VERSION)
+          [[ "$TAG" == "v$v" || "$TAG" == v$v.* ]] || { echo "Тег $TAG не соответствует VERSION=$v"; exit 1; }
+      - name: Тесты
+        run: bash scripts/test.sh
+      - name: Сертификат Developer ID (если задан)
+        if: env.DEVELOPER_ID_P12 != ''
+        env:
+          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          KC=$RUNNER_TEMP/signing.keychain-db; PW=$(uuidgen)
+          echo "$DEVELOPER_ID_P12" | base64 --decode > "$RUNNER_TEMP/id.p12"
+          security create-keychain -p "$PW" "$KC"; security set-keychain-settings -lut 3600 "$KC"; security unlock-keychain -p "$PW" "$KC"
+          security import "$RUNNER_TEMP/id.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$PW" "$KC"
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          echo "SIGN_IDENTITY=$(security find-identity -v -p codesigning "$KC" | awk -F'"' '/Developer ID Application/ {print $2; exit}')" >> "$GITHUB_ENV"
+      - name: Сборка
+        run: bash scripts/build.sh
+      - name: Notarization (если задан Developer ID)
+        if: env.DEVELOPER_ID_P12 != ''
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          xcrun notarytool submit build/TokenTiles-Mac.zip --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple build/TokenTiles.app
+          rm build/TokenTiles-Mac.zip
+          ditto -c -k --sequesterRsrc --keepParent build/TokenTiles.app build/TokenTiles-Mac.zip
+          (cd build && shasum -a 256 TokenTiles-Mac.zip > TokenTiles-Mac.zip.sha256)
+      - name: Проверка распакованного архива
+        run: bash scripts/verify.sh build/TokenTiles-Mac.zip build/snapshots
+      - name: Заметки к выпуску
+        run: |
+          SIG=$(codesign -dv build/TokenTiles.app 2>&1 | grep -q 'Signature=adhoc' && echo "ad-hoc (личная сборка, без notarization)" || echo "Developer ID, notarized")
+          {
+            sed -n "/^## $TAG/,/^## v/p" CHANGELOG.md | sed '$d'
+            echo
+            echo "**Подпись:** $SIG  "
+            echo "**SHA-256:** \`$(cut -d' ' -f1 build/TokenTiles-Mac.zip.sha256)\`"
+            echo
+            echo "Установка: скачайте TokenTiles-Mac.zip, распакуйте, замените TokenTiles.app в «Программах» и запустите из Finder. Подробно — в README."
+          } > build/notes.md
+          cat build/notes.md
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd build && zip -qr snapshots.zip snapshots
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" TokenTiles-Mac.zip TokenTiles-Mac.zip.sha256 snapshots.zip --clobber
+          else
+            gh release create "$TAG" TokenTiles-Mac.zip TokenTiles-Mac.zip.sha256 snapshots.zip --title "Token Tiles ${TAG#v}" --notes-file notes.md
+          fi
