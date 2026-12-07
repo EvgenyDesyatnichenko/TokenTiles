@@ -44,7 +44,7 @@ MAP=(-file-prefix-map "$ROOT=.")
   -I"$ZSTD_INC" -c TokenTiles/zreader.c -o "$OUT/obj/zreader.o"
 "$SWIFTC" -O -target "$TARGET" -sdk "$SDK" "${MAP[@]}" \
   -import-objc-header TokenTiles/zreader.h -Xcc -I"$ZSTD_INC" \
-  TokenTiles/main.swift TokenTiles/Usage.swift TokenTiles/Quotas.swift TokenTiles/Update.swift \
+  TokenTiles/main.swift TokenTiles/Usage.swift TokenTiles/Quotas.swift TokenTiles/Update.swift TokenTiles/ClaudeResponse.swift \
   "$OUT/obj/zreader.o" "$ZSTD_LIB" -o "$OUT/obj/TokenTiles"
 "$SWIFTC" -O -target "$TARGET" -sdk "$SDK" "${MAP[@]}" \
   TokenTiles/helper/main.swift TokenTiles/Quotas.swift -o "$OUT/obj/TokenTilesMeter"

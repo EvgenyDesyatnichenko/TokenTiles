@@ -15,7 +15,8 @@ build_zstd "$T/zstd" >/dev/null
 COMMON=(-target "$TARGET" -sdk "$SDK" -import-objc-header TokenTiles/zreader.h -Xcc -I"$ZSTD_INC")
 "$SWIFTC" "${COMMON[@]}" TokenTiles/fixture/main.swift TokenTiles/Usage.swift TokenTiles/Quotas.swift \
   "$T/zreader.o" "$ZSTD_LIB" -o "$T/usage-tests"
-"$SWIFTC" -target "$TARGET" -sdk "$SDK" TokenTiles/quota-tests/main.swift TokenTiles/Quotas.swift -o "$T/quota-tests"
+"$SWIFTC" "${COMMON[@]}" TokenTiles/quota-tests/main.swift TokenTiles/Quotas.swift TokenTiles/ClaudeResponse.swift \
+  "$T/zreader.o" "$ZSTD_LIB" -o "$T/quota-tests"
 "$SWIFTC" -O -target "$TARGET" -sdk "$SDK" TokenTiles/helper/main.swift TokenTiles/Quotas.swift -o "$T/TokenTilesMeter"
 
 echo "== 01–03 подсчёт, шкала, календарь"; "$T/usage-tests" "$ROOT/TokenTiles/fixture"
