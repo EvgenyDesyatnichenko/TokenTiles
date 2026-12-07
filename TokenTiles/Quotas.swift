@@ -73,35 +73,53 @@ func codexMeters(_ quotas: [Quota], now: Date) -> [Meter] {
         .map { Meter(minutes: $0.minutes, used: $0.used, sampled: $0.sampled, reset: $0.reset) }
 }
 
-/// Claude: оба слота всегда; для каждого окна независимо берётся самое свежее показание.
-/// Desktop без reset подписывается временем наблюдения; старше длительности окна → «—».
+/// Срок окна и свежесть показания независимы. После двух обычных циклов опроса
+/// Claude Desktop (по 15 мин) сохраняем дату, но не выдаём число за текущее.
 func claudeMeters(_ quotas: [Quota], desktop: DesktopSample?, now: Date) -> [Meter] {
     [300, 10080].map { minutes in
-        let line = quotas.filter { $0.minutes == minutes && $0.reset > now }.max { $0.sampled < $1.sampled }
+        let line = quotas.filter { $0.minutes == minutes && $0.sampled <= now }.max { $0.sampled < $1.sampled }
+        let cli = line.map { DesktopSample.Reading(used: $0.used, date: $0.sampled, reset: $0.reset) }
         let desk = minutes == 300 ? desktop?.fiveHour : desktop?.weekly
-        if let desk, desk.date > (line?.sampled ?? .distantPast) {
-            let stale = now.timeIntervalSince(desk.date) > Double(minutes * 60)
-            return Meter(minutes: minutes, used: stale ? nil : desk.used, sampled: desk.date, reset: nil, stale: stale)
-        }
-        return Meter(minutes: minutes, used: line?.used, sampled: line?.sampled, reset: line?.reset)
+        let reading = DesktopSample.newest(cli, desk)
+        guard let reading else { return Meter(minutes: minutes, used: nil, sampled: nil, reset: nil) }
+        let stale = now.timeIntervalSince(reading.date) >= 1800 || (reading.reset ?? .distantFuture) <= now
+        return Meter(minutes: minutes, used: stale ? nil : reading.used, sampled: reading.date, reset: reading.reset, stale: stale)
     }
 }
 
 struct DesktopSample {
-    struct Reading { let used: Double; let date: Date }
+    struct Reading { let used: Double; let date: Date; var reset: Date? = nil }
     let fiveHour: Reading?
     let weekly: Reading?
 
+    static func newest(_ a: Reading?, _ b: Reading?) -> Reading? {
+        guard let a, let b else { return a ?? b }
+        if a.date == b.date { return b.reset != nil ? b : a }
+        return a.date > b.date ? a : b
+    }
+
+    func merging(_ other: Self?) -> Self {
+        Self(fiveHour: Self.newest(fiveHour, other?.fiveHour), weekly: Self.newest(weekly, other?.weekly))
+    }
+
     /// plan-usage-history.json v2: для каждого окна — самое свежее показание своей организации.
+    static func organization(account: URL) -> String? {
+        guard let data = try? Data(contentsOf: account) else { return nil }
+        return (try? JSONDecoder().decode(Identity.self, from: data))?.oauthAccount.organizationUuid
+    }
+
     static func read(history: URL, account: URL, now: Date = Date()) -> Self? {
-        guard let accountData = try? Data(contentsOf: account),
-              let identity = try? JSONDecoder().decode(Identity.self, from: accountData),
-              let historyData = try? Data(contentsOf: history),
+        guard let org = organization(account: account) else { return nil }
+        return read(history: history, organization: org, now: now)
+    }
+
+    static func read(history: URL, organization: String, now: Date) -> Self? {
+        guard let historyData = try? Data(contentsOf: history),
               let history = try? JSONSerialization.jsonObject(with: historyData) as? [String: Any],
               tokenInt(history["version"]) == 2,
               let samples = history["samples"] as? [[String: Any]] else { return nil }
         var fiveHour: Reading?, weekly: Reading?
-        for row in samples where row["org"] as? String == identity.oauthAccount.organizationUuid {
+        for row in samples where row["org"] as? String == organization {
             guard let stamp = jsonNumber(row["t"]), let usage = row["u"] as? [String: Any] else { continue }
             let date = Date(timeIntervalSince1970: stamp / 1000)
             guard date <= now else { continue }
@@ -202,10 +220,13 @@ enum ClaudeMeter {
         try configure(!connected(settingsDocument()))
     }
 
-    static func desktopSample(now: Date = Date()) -> DesktopSample? {
+    static func desktopSample(now: Date = Date(), cached: ((String) -> DesktopSample?)? = nil) -> DesktopSample? {
         guard connected((try? settingsDocument()) ?? [:]) else { return nil }
-        return DesktopSample.read(history: home.appendingPathComponent("Library/Application Support/Claude/plan-usage-history.json"),
-                                  account: home.appendingPathComponent(".claude.json"), now: now)
+        guard let org = DesktopSample.organization(account: home.appendingPathComponent(".claude.json")) else { return nil }
+        let history = DesktopSample.read(history: home.appendingPathComponent("Library/Application Support/Claude/plan-usage-history.json"),
+                                         organization: org, now: now)
+        let response = cached?(org)
+        return response?.merging(history) ?? history
     }
 
     static func capture() {

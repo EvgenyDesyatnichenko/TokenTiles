@@ -50,7 +50,7 @@ check(meters[1].used == 20 && meters[1].reset != nil && meters[1].sampled == t0,
 let old = DesktopSample(fiveHour: .init(used: 70, date: t0.addingTimeInterval(-6 * 3600)), weekly: .init(used: 12, date: t0.addingTimeInterval(-6 * 3600)))
 meters = claudeMeters([], desktop: old, now: t0)
 check(meters[0].used == nil && meters[0].stale && meters[0].sampled != nil, "Claude: снимок без reset старше 5 ч → «—» (устарело)")
-check(meters[1].used == 12 && !meters[1].stale, "Claude: тот же снимок для недели ещё актуален")
+check(meters[1].used == nil && meters[1].stale, "Claude: тот же снимок для недели тоже устарел")
 
 // MARK: Desktop plan-usage-history.json v2
 let account = root.appendingPathComponent("account.json"), history = root.appendingPathComponent("history.json")
@@ -61,6 +61,45 @@ check(sample?.fiveHour?.used == 7 && sample?.fiveHour?.date.timeIntervalSince197
 check(sample?.weekly?.used == 100 && sample?.weekly?.date.timeIntervalSince1970 == 990, "Desktop: неделя независимо; будущее, чужая организация, вне диапазона и boolean отброшены")
 try Data(#"{"oauthAccount":{"organizationUuid":"nobody"}}"#.utf8).write(to: account)
 check(DesktopSample.read(history: history, account: account, now: now) == nil, "Desktop: неправильная организация → нет показаний")
+
+// Synthetic two-stream Simple Cache entry with an actual response Date.
+let org = "00000000-0000-4000-8000-000000000001"
+let apiKey = Data("1/0/https://claude.ai/api/organizations/\(org)/usage?via=plan".utf8)
+let jsonBody = Data(#"{"five_hour":{"utilization":7,"resets_at":"2027-01-01T00:00:00Z"},"seven_day":{"utilization":41,"resets_at":"2027-01-07T00:00:00.000Z"}}"#.utf8)
+func uint32LE(_ n: Int) -> Data {
+    var value = UInt32(n).littleEndian
+    return withUnsafeBytes(of: &value) { Data($0) }
+}
+func cacheFixture(body: Data, extraHeaders: String = "") -> Data {
+    let signature = Data([0xd8,0x41,0x0d,0x97,0x45,0x6f,0xfa,0xf4])
+    func eof(_ size: Int) -> Data {
+        signature + Data(repeating: 0, count: 8) + uint32LE(size) + uint32LE(0)
+    }
+    let headers = Data(("HTTP/1.1 200\0date:Thu, 05 Nov 2026 12:00:00 GMT\0" + extraHeaders + "\0").utf8)
+    var entry = Data([0x30,0x5c,0x72,0xa7,0x1b,0x6d,0xfb,0xfc,5,0,0,0])
+    entry.append(uint32LE(apiKey.count))
+    entry.append(Data(repeating: 0, count: 8))
+    return entry + apiKey + body + eof(0) + headers + eof(headers.count)
+}
+let received = ISO8601DateFormatter().date(from: "2026-11-05T12:00:00Z")!
+let entry = cacheFixture(body: jsonBody)
+let url = root.appendingPathComponent(ClaudeResponse.filename(key: apiKey))
+try entry.write(to: url)
+let response = ClaudeResponse.read(directory: root, organization: org, now: received)
+let historical = DesktopSample(fiveHour: nil, weekly: .init(used: 12, date: received.addingTimeInterval(-86400)))
+let merged = response?.merging(historical)
+check(claudeMeters([], desktop: merged, now: received).map(\.value) == ["7%", "41%"], "Fresh HTTP response wins over a stalled tray")
+check(merged?.weekly?.date == received && merged?.weekly?.reset != nil, "Server time and reset are retained")
+check(claudeMeters([], desktop: merged, now: received.addingTimeInterval(1800)).allSatisfy { $0.stale && $0.used == nil }, "Old percentages are hidden for both windows")
+check(ClaudeResponse.read(directory: root, organization: "00000000-0000-4000-8000-000000000002", now: received) == nil, "Other organization is isolated")
+check(ClaudeResponse.parse(entry, key: Data(repeating: 0, count: apiKey.count), now: received) == nil, "Wrong embedded cache key is rejected")
+check(ClaudeResponse.parse(entry.dropLast(), key: apiKey, now: received) == nil, "Partial cache write is rejected")
+check(ClaudeResponse.parse(entry, key: apiKey, now: received.addingTimeInterval(-1)) == nil, "Future HTTP date is rejected")
+let expired = DesktopSample(fiveHour: .init(used: 10, date: received, reset: received.addingTimeInterval(10)), weekly: nil)
+check(claudeMeters([], desktop: expired, now: received.addingTimeInterval(10))[0].used == nil, "Expired HTTP window is hidden immediately")
+let fixtureZstd = Data(base64Encoded: "KLUv/QRY3QIAIsUSGYC3OmAxvsnZzQMKJH1ZlGnwoZ1uDzZkzgjvWf0n0gEYmGC1RNK5PCv8A+fm3CR0ZPSy5TZdGi4J3QpddtCC7uEEbRwFYSWiAycBBABQiCJqjAhTpYKDAkAVih8=")!
+check(ClaudeResponse.parse(cacheFixture(body: fixtureZstd, extraHeaders: "content-encoding:zstd\0"), key: apiKey, now: received)?.weekly?.used == 41, "Compressed Chromium usage response")
+check(ClaudeResponse.parse(cacheFixture(body: jsonBody, extraHeaders: "content-encoding:zstd\0"), key: apiKey, now: received) == nil, "Bad compressed frame is ignored")
 
 // MARK: 05 Интеграция statusLine на временной конфигурации (путь с пробелами)
 setenv("TOKENTILES_HOME", root.path, 1)
