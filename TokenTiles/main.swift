@@ -113,6 +113,7 @@ final class Card: NSView {
             fill(track, neutral, 2)
             if let used = q.used, used > 0 { fill(NSRect(x: track.minX, y: track.minY, width: track.width * used / 100, height: 4), accent, 2) }
             label(q.value, end + 5, 219, 11, .white, .medium)
+            if q.stale { label("Нет свежих данных", x, 236, 9, muted) }
         }
         if let i = hover { dayBubble(i, dates: dates, today: today) }
         else if let i = hoveredMeter, limits.indices.contains(i) { meterBubble(limits[i], frame: meterFrame(i, count: limits.count)) }
@@ -335,7 +336,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if busy { again = true; return }
         busy = true
         DispatchQueue.global(qos: .utility).async {
-            let sample = ClaudeMeter.desktopSample()
+            let sample = desktopLimitSample()
             let results = [self.reader.read(false), self.reader.read(true)]
             DispatchQueue.main.async {
                 self.cards[1].desktopSample = sample
@@ -469,9 +470,9 @@ enum Snapshots {
 let arguments = CommandLine.arguments
 if arguments.contains("--claude-meter") { ClaudeMeter.capture() }
 else if arguments.contains("--quota-status") {
-    for row in ClaudeMeter.load() where row.reset > Date() { print("Claude Code", row.minutes, row.used, row.sampled) }
-    if let s = ClaudeMeter.desktopSample() {
-        print("Claude Desktop", "5h", s.fiveHour.map { "\($0.used) @ \($0.date)" } ?? "—", "7d", s.weekly.map { "\($0.used) @ \($0.date)" } ?? "—")
+    let now = Date()
+    for meter in claudeMeters(ClaudeMeter.load(), desktop: desktopLimitSample(now: now), now: now) {
+        print("Claude", meter.title, meter.value, meter.sampled?.description ?? "—", meter.stale ? "(устарело)" : "")
     }
 }
 else if arguments.contains("--check") {

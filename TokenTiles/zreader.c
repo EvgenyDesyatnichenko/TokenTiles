@@ -47,3 +47,10 @@ FILE *tiles_open_zstd(const char *path) {
     if (!file) close_zstd(r);
     return file;
 }
+
+size_t tiles_decode_frame(const void *src, size_t size, void *dst, size_t capacity) {
+    size_t frame = ZSTD_findFrameCompressedSize(src, size);
+    if (ZSTD_isError(frame) || frame != size) return 0;
+    size_t output = ZSTD_decompress(dst, capacity, src, size);
+    return ZSTD_isError(output) ? 0 : output;
+}
